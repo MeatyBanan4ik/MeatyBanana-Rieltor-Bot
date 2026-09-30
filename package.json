@@ -1,0 +1,21 @@
+{
+  "name": "rieltor-watch-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Apartment rental monitoring for DOM.RIA, LUN and OLX with Telegram rich messages",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.js",
+    "check": "node --env-file-if-exists=.env src/main.js --check",
+    "dry-run": "node --env-file-if-exists=.env src/main.js --dry-run",
+    "chat-ids": "node --env-file-if-exists=.env src/main.js --chat-ids",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cheerio": "1.1.2",
+    "sharp": "0.35.5"
+  }
+}

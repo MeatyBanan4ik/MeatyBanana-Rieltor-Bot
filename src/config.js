@@ -1,0 +1,173 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
+const SOURCE_HOSTS = {
+  domria: ['dom.ria.com'],
+  lun: ['lun.ua'],
+  olx: ['olx.ua'],
+};
+
+const DEFAULT_FILTERS = {
+  cities: ['Одесса'],
+  streets: [],
+  residentialComplexes: ['Одесские традиции', 'Одеські традиції'],
+  locationMatch: 'any',
+  excludeKeywords: [],
+};
+
+function object(value, name) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${name} must be an object.`);
+  }
+  return value;
+}
+
+function integer(value, fallback, minimum, maximum, name) {
+  const result = value ?? fallback;
+  if (!Number.isInteger(result) || result < minimum || result > maximum) {
+    throw new Error(`${name} must be an integer between ${minimum} and ${maximum}.`);
+  }
+  return result;
+}
+
+function choice(value, fallback, allowed, name) {
+  const result = value ?? fallback;
+  if (!allowed.includes(result)) throw new Error(`${name} must be ${allowed.join(' or ')}.`);
+  return result;
+}
+
+function strings(value, fallback, name) {
+  const result = value ?? fallback;
+  if (!Array.isArray(result) || result.some(item => typeof item !== 'string' || !item.trim())) {
+    throw new Error(`${name} must be an array of nonempty strings.`);
+  }
+  return [...new Set(result.map(item => item.trim()))];
+}
+
+function ids(value, name) {
+  if (!Array.isArray(value)) throw new Error(`${name} must be an array of Telegram chat IDs.`);
+  return [...new Set(value.map(item => {
+    if ((typeof item !== 'string' && typeof item !== 'number') ||
+        (typeof item === 'number' && !Number.isSafeInteger(item))) {
+      throw new Error(`${name} must contain numeric Telegram chat IDs.`);
+    }
+    const id = String(item).trim();
+    if (!/^-?[1-9]\d*$/.test(id) || BigInt(id) > BigInt(Number.MAX_SAFE_INTEGER) ||
+        BigInt(id) < -BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error(`${name} must contain nonzero, safe numeric Telegram chat IDs.`);
+    }
+    return id;
+  }))];
+}
+
+function envIds(value, fallback, name) {
+  return ids(typeof value === 'string' && value.trim() ? value.split(',').map(item => item.trim()) : fallback, name);
+}
+
+export function normalizeCurrency(value) {
+  if (typeof value !== 'string') return undefined;
+  const currency = value.trim().toUpperCase().replaceAll('.', '');
+  return ({ UAH: 'UAH', '₴': 'UAH', ГРН: 'UAH', USD: 'USD', '$': 'USD', EUR: 'EUR', '€': 'EUR' })[currency];
+}
+
+/** Runtime updates use defaults=false; explicitly empty arrays clear a constraint. */
+export function validateFilters(raw = {}, { defaults = false } = {}) {
+  object(raw, 'filters');
+  const base = defaults ? DEFAULT_FILTERS : {};
+  const filters = {
+    cities: strings(raw.cities, base.cities ?? [], 'filters.cities'),
+    streets: strings(raw.streets, base.streets ?? [], 'filters.streets'),
+    residentialComplexes: strings(raw.residentialComplexes, base.residentialComplexes ?? [], 'filters.residentialComplexes'),
+    locationMatch: choice(raw.locationMatch, 'any', ['any', 'all'], 'filters.locationMatch'),
+    excludeKeywords: strings(raw.excludeKeywords, [], 'filters.excludeKeywords'),
+  };
+  for (const key of ['minPrice', 'maxPrice']) {
+    if (raw[key] === undefined || raw[key] === null) continue;
+    if (typeof raw[key] !== 'number' || !Number.isFinite(raw[key]) || raw[key] < 0) {
+      throw new Error(`filters.${key} must be a nonnegative number.`);
+    }
+    filters[key] = raw[key];
+  }
+  if (filters.minPrice !== undefined && filters.maxPrice !== undefined && filters.minPrice > filters.maxPrice) {
+    throw new Error('filters.minPrice cannot exceed filters.maxPrice.');
+  }
+  if (raw.currency !== undefined && raw.currency !== null && raw.currency !== '') {
+    filters.currency = normalizeCurrency(raw.currency);
+    if (!filters.currency) throw new Error('filters.currency must be UAH, USD, or EUR.');
+  }
+  if ((filters.minPrice !== undefined || filters.maxPrice !== undefined) && !filters.currency) {
+    throw new Error('Set filters.currency (UAH, USD, or EUR) when using a price range. Prices are not converted.');
+  }
+  return filters;
+}
+
+function validateSource(raw, index) {
+  const name = `sources[${index}]`;
+  object(raw, name);
+  const kind = choice(raw.kind, undefined, Object.keys(SOURCE_HOSTS), `${name}.kind`);
+  const id = raw.id ?? kind;
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+    throw new Error(`${name}.id must contain 1-64 letters, numbers, underscores, or hyphens.`);
+  }
+  const enabled = raw.enabled ?? true;
+  if (typeof enabled !== 'boolean') throw new Error(`${name}.enabled must be true or false.`);
+  const searchUrls = strings(raw.searchUrls, [], `${name}.searchUrls`).map(value => {
+    let url;
+    try { url = new URL(value); } catch { throw new Error(`${name}.searchUrls contains an invalid URL.`); }
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        (url.port && url.port !== '443') ||
+        !SOURCE_HOSTS[kind].some(host => url.hostname === host || url.hostname.endsWith(`.${host}`))) {
+      throw new Error(`${name}.searchUrls must use public ${SOURCE_HOSTS[kind].join('/')} HTTPS URLs without credentials.`);
+    }
+    url.hash = '';
+    return url.href;
+  });
+  if (enabled && !searchUrls.length) throw new Error(`${name}.searchUrls needs at least one saved rental-search URL.`);
+  return {
+    id, kind, enabled, searchUrls,
+    maxPages: integer(raw.maxPages, 3, 1, 10, `${name}.maxPages`),
+    maxListings: integer(raw.maxListings, 60, 1, 200, `${name}.maxListings`),
+    requestDelayMs: integer(raw.requestDelayMs, 1500, 500, 300000, `${name}.requestDelayMs`),
+  };
+}
+
+/** Validate a config object; the bot token is read only from the provided environment. */
+export function validateConfig(raw, { configPath = 'config.json', env = process.env, requireTelegram = true } = {}) {
+  object(raw, 'config');
+  const telegramRaw = object(raw.telegram ?? {}, 'telegram');
+  if (telegramRaw.token) throw new Error('Remove telegram.token from the config file; use TELEGRAM_BOT_TOKEN in the environment.');
+  const token = typeof env.TELEGRAM_BOT_TOKEN === 'string' ? env.TELEGRAM_BOT_TOKEN.trim() : '';
+  const chatIds = envIds(env.TELEGRAM_CHAT_IDS, telegramRaw.chatIds ?? [], 'telegram.chatIds');
+  const adminChatIds = envIds(env.TELEGRAM_ADMIN_CHAT_IDS, telegramRaw.adminChatIds ?? chatIds.slice(0, 1), 'telegram.adminChatIds');
+  if (requireTelegram && !token) throw new Error('Set TELEGRAM_BOT_TOKEN before starting Telegram delivery.');
+  if (requireTelegram && !chatIds.length) throw new Error('Set TELEGRAM_CHAT_IDS or telegram.chatIds before starting Telegram delivery.');
+  if (adminChatIds.some(id => !chatIds.includes(id))) throw new Error('Every telegram.adminChatIds entry must also be present in telegram.chatIds.');
+  if (!Array.isArray(raw.sources) || !raw.sources.length) throw new Error('sources must be a nonempty array of saved rental searches.');
+  const sources = raw.sources.map(validateSource);
+  if (new Set(sources.map(source => source.id)).size !== sources.length) throw new Error('Every sources entry must have a unique id.');
+  if (!sources.some(source => source.enabled)) throw new Error('Enable at least one source.');
+  const databasePath = raw.databasePath ?? 'data/bot.sqlite';
+  if (typeof databasePath !== 'string' || !databasePath.trim()) throw new Error('databasePath must be a nonempty path.');
+  return {
+    pollIntervalSeconds: integer(raw.pollIntervalSeconds, 120, 60, 300, 'pollIntervalSeconds'),
+    databasePath: resolve(dirname(resolve(configPath)), databasePath),
+    firstRun: choice(raw.firstRun, 'baseline', ['baseline', 'notify'], 'firstRun'),
+    requestTimeoutMs: integer(raw.requestTimeoutMs, 20000, 1000, 120000, 'requestTimeoutMs'),
+    maxDeliveriesPerCycle: integer(raw.maxDeliveriesPerCycle, 30, 1, 1000, 'maxDeliveriesPerCycle'),
+    telegram: { token, chatIds, adminChatIds, mode: choice(telegramRaw.mode, 'auto', ['auto', 'rich', 'classic'], 'telegram.mode') },
+    filters: validateFilters(raw.filters ?? {}, { defaults: true }),
+    sources,
+  };
+}
+
+export function loadConfig(configPath = 'config.json', env = process.env, options = {}) {
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`Config file not found: ${configPath}. Copy config.example.json to config.json first.`);
+    if (error instanceof SyntaxError) throw new Error(`Invalid JSON in ${configPath}.`);
+    throw error;
+  }
+  return validateConfig(raw, { ...options, env, configPath });
+}

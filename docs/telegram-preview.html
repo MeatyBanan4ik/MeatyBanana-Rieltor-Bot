@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Поиск квартиры — локальный макет Telegram</title>
+  <style>
+    :root { --ink: #19303f; --muted: #687983; --blue: #177da5; --line: #dce5e9; --paper: #fff; --soft: #eaf4f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f5f4; color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 1130px; margin: 0 auto; padding: 42px 28px 34px; }
+    .eyebrow { color: var(--blue); font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .12em; }
+    h1 { margin: 10px 0 10px; max-width: 760px; font-size: clamp(27px, 3.7vw, 42px); line-height: 1.14; font-weight: 720; letter-spacing: -.045em; }
+    .intro { max-width: 740px; margin: 0; color: var(--muted); }
+    .notice { margin-top: 22px; padding: 12px 16px; background: #fff5da; color: #786337; border: 1px solid #eee0b9; border-radius: 10px; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: .9fr 1.1fr; gap: 32px; align-items: start; margin-top: 30px; }
+    .section-label { display: flex; align-items: center; gap: 9px; margin: 0 0 12px 2px; font-size: 13px; font-weight: 650; }
+    .number { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #dfe9ec; color: #416471; font-size: 11px; }
+    .chat { border: 1px solid #d8e2e5; border-radius: 18px; overflow: hidden; background: #e4eded; box-shadow: 0 10px 34px #243f4910; }
+    .chat-head { display: flex; align-items: center; gap: 11px; background: #fff; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+    .avatar { display: grid; place-items: center; background: #2f86a5; color: #fff; width: 39px; height: 39px; border-radius: 50%; font-size: 21px; }
+    .chat-head strong { display: block; line-height: 1.3; font-size: 15px; }
+    .chat-head small { display: block; color: var(--muted); font-size: 11px; }
+    .chat-body { padding: 20px 18px; }
+    .command { margin: 0 0 15px auto; padding: 8px 14px; width: fit-content; background: #d1e8d2; border-radius: 12px 12px 3px 12px; font-size: 14px; color: #28553d; }
+    .message { background: var(--paper); border-radius: 13px 13px 13px 3px; padding: 19px; box-shadow: 0 1px 2px #2f4c4810; }
+    .message h2 { font-size: 19px; margin: 0 0 16px; line-height: 1.3; letter-spacing: -.025em; }
+    .filter-list { margin: 0; display: grid; gap: 12px; }
+    .filter-list div { display: grid; grid-template-columns: 83px 1fr; align-items: baseline; gap: 8px; }
+    dt { color: var(--muted); font-size: 12px; }
+    dd { margin: 0; font-size: 13px; font-weight: 560; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--soft); color: #287494; font-size: 11px; white-space: nowrap; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 15px 0 0; margin: 17px 0 0; border-top: 1px solid #ecf0f2; }
+    .note { margin: 14px 0 0; font-size: 11px; color: var(--muted); }
+    .button-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+    button { font: inherit; }
+    button:disabled { opacity: 1; cursor: default; }
+    .menu-button { min-height: 41px; padding: 9px 5px; border: 0; border-radius: 7px; color: #24566b; background: #cadfe4; font-size: 12px; font-weight: 580; }
+    .wide { grid-column: 1 / -1; }
+    .caption { margin: 11px 2px 0; color: var(--muted); font-size: 12px; }
+    .date { text-align: center; margin: -3px 0 13px; color: #718989; font-size: 11px; }
+    .listing { padding: 0; overflow: hidden; }
+    .listing-content { padding: 19px 19px 0; }
+    .source { font-size: 10px; color: var(--blue); text-transform: uppercase; letter-spacing: .07em; font-weight: 700; }
+    .listing h2 { margin: 7px 0 6px; font-size: 22px; }
+    .price { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
+    .price small { font-size: 12px; font-weight: 450; color: var(--muted); }
+    .address { font-size: 12px; margin: 10px 0 16px; color: #566a77; }
+    .gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; scrollbar-color: #adc4cc #e7eff2; scrollbar-width: thin; }
+    .gallery:focus-visible { outline: 3px solid #2a92bb; outline-offset: -3px; }
+    .slide { position: relative; flex: 0 0 100%; min-height: 230px; display: grid; place-content: center; text-align: center; background: #e5eaed; color: #738690; scroll-snap-align: start; margin: 0; padding: 30px; }
+    .slide:nth-child(2) { background: #e3e9e4; color: #74877b; }
+    .slide:nth-child(3) { background: #ece8e0; color: #8b8170; }
+    .photo-icon { width: 49px; height: 39px; border: 2px solid currentColor; border-radius: 6px; margin: 0 auto 14px; opacity: .48; position: relative; overflow: hidden; }
+    .photo-icon:before { content: ""; width: 8px; height: 8px; border: 2px solid currentColor; border-radius: 50%; position: absolute; top: 7px; right: 8px; }
+    .photo-icon:after { content: ""; width: 31px; height: 31px; border: 2px solid currentColor; transform: rotate(45deg); position: absolute; bottom: -20px; left: 4px; border-radius: 3px; }
+    .slide strong { display: block; font-size: 13px; font-weight: 600; }
+    .slide small { display: block; margin-top: 3px; font-size: 11px; }
+    .photo-number { position: absolute; top: 13px; right: 14px; background: #ffffffa6; border-radius: 12px; padding: 2px 8px; font-size: 10px; }
+    .gallery-hint { display: flex; justify-content: space-between; align-items: center; padding: 9px 19px 2px; color: var(--muted); font-size: 10px; }
+    .dots { display: flex; gap: 5px; }
+    .dots a { display: block; width: 7px; height: 7px; border-radius: 50%; background: #acbdc5; }
+    .dots a:hover, .dots a:focus { background: var(--blue); outline: 2px solid #badbec; }
+    .quote { margin: 15px 19px 0; padding: 12px 14px; border-left: 3px solid #4091af; border-radius: 0 8px 8px 0; background: #edf5f8; color: #395565; font-size: 12px; }
+    .quote summary { cursor: pointer; list-style: none; }
+    .quote summary::-webkit-details-marker { display: none; }
+    .quote summary strong { font-size: 11px; display: block; color: #1a769a; margin-bottom: 6px; }
+    .quote p { margin: 8px 0 0; }
+    .expand { display: block; margin-top: 9px; font-size: 10px; font-weight: 650; color: #167aa0; }
+    .expand:after { content: "Развернуть описание  ↓"; }
+    .quote[open] .expand:after { content: "Свернуть описание  ↑"; }
+    .mock-address { margin: 15px 19px 0; padding: 12px; display: flex; gap: 10px; align-items: center; border: 1px solid #e3e9ec; border-radius: 8px; font-size: 12px; }
+    .mock-address .pin { color: var(--blue); font-size: 20px; }
+    .mock-address strong { display: block; font-weight: 550; }
+    .mock-address small { display: block; font-size: 10px; color: var(--muted); }
+    .listing-foot { padding: 14px 19px 17px; }
+    .source-button { width: 100%; padding: 11px; background: #e5f1f7; color: #267e9f; border: 0; border-radius: 7px; font-size: 12px; font-weight: 650; }
+    .source-caption { margin: 7px 0 0; text-align: center; color: #88979e; font-size: 10px; }
+    footer { padding-top: 27px; color: var(--muted); font-size: 12px; }
+    footer code { color: #416878; background: #e6eef0; padding: 2px 5px; border-radius: 4px; font-size: 11px; }
+    @media (max-width: 740px) { main { padding: 26px 16px; } .grid { grid-template-columns: 1fr; gap: 25px; } .chat-body { padding: 15px 12px; } .slide { min-height: 210px; } }
+    @media (prefers-reduced-motion: reduce) { .gallery { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">Поиск квартиры · предпросмотр</div>
+      <h1>Новые квартиры — сразу в чат</h1>
+      <p class="intro">Город, ЖК и улица в фильтрах. Фото можно перелистывать, описание — раскрыть целиком. Ссылка ведёт к оригиналу объявления.</p>
+      <div class="notice"><strong>Это локальный макет.</strong> Внешний вид в Telegram отличается. Объявление, цена и адрес ниже вымышлены; сообщения не отправляются. Кнопки меню показаны для примера.</div>
+    </header>
+
+    <div class="grid">
+      <section aria-labelledby="filters-heading">
+        <h2 class="section-label" id="filters-heading"><span class="number">1</span> Настройки через /filters</h2>
+        <div class="chat">
+          <div class="chat-head"><span class="avatar" aria-hidden="true">⌂</span><div><strong>Квартиры · аренда</strong><small>бот · демонстрация</small></div></div>
+          <div class="chat-body">
+            <div class="command">/filters</div>
+            <article class="message">
+              <h2>Фильтры аренды</h2>
+              <dl class="filter-list">
+                <div><dt>Город</dt><dd>Одесса</dd></div>
+                <div><dt>ЖК</dt><dd>Одесские традиции<br><span class="pill">Одеські традиції</span></dd></div>
+                <div><dt>Улица</dt><dd>Любая</dd></div>
+                <div><dt>ЖК / улица</dt><dd>Любое из условий</dd></div>
+                <div><dt>Цена</dt><dd>Без ограничения</dd></div>
+                <div><dt>Проверка</dt><dd>Каждые 2 минуты</dd></div>
+              </dl>
+              <div class="chips" aria-label="Источники"><span class="pill">DOM.RIA</span><span class="pill">ЛУН</span><span class="pill">OLX</span></div>
+              <p class="note">Настройки общие для всех получателей.<br>Изменяет администратор.</p>
+            </article>
+            <div class="button-grid" aria-label="Макет меню, кнопки неактивны">
+              <button class="menu-button" disabled>🏙 Город</button><button class="menu-button" disabled>🏘 ЖК</button>
+              <button class="menu-button" disabled>📍 Улица</button><button class="menu-button" disabled>💰 Цена</button>
+              <button class="menu-button" disabled>⏱ Интервал</button><button class="menu-button" disabled>📊 Статус</button>
+              <button class="menu-button wide" disabled>🔎 Показать найденные</button>
+            </div>
+          </div>
+        </div>
+        <p class="caption">В работающем боте: нажать кнопку → отправить новое значение. Интервал — от 60 до 300 секунд.</p>
+      </section>
+
+      <section aria-labelledby="listing-heading">
+        <h2 class="section-label" id="listing-heading"><span class="number">2</span> Карточка нового объявления</h2>
+        <div class="chat">
+          <div class="chat-head"><span class="avatar" aria-hidden="true">⌂</span><div><strong>Квартиры · аренда</strong><small>бот · демонстрация</small></div></div>
+          <div class="chat-body">
+            <div class="date">Пример уведомления</div>
+            <article class="message listing">
+              <div class="listing-content">
+                <div class="source">DOM.RIA · пример источника</div>
+                <h2>Квартира в ЖК «Одесские традиции»</h2>
+                <p class="price">15 000 грн <small>/ месяц · пример цены</small></p>
+                <p class="address">📍 Одесса · условный адрес: ул. Примерная, 12</p>
+              </div>
+              <div class="gallery" role="region" tabindex="0" aria-label="Демонстрационная галерея: три заглушки. Прокрутите горизонтально или используйте стрелки клавиатуры.">
+                <figure class="slide" id="photo-1"><span class="photo-number">1 / 3</span><div class="photo-icon" aria-hidden="true"></div><figcaption><strong>Фото объявления</strong><small>(не реальное объявление)</small></figcaption></figure>
+                <figure class="slide" id="photo-2"><span class="photo-number">2 / 3</span><div class="photo-icon" aria-hidden="true"></div><figcaption><strong>Фото объявления</strong><small>(не реальное объявление)</small></figcaption></figure>
+                <figure class="slide" id="photo-3"><span class="photo-number">3 / 3</span><div class="photo-icon" aria-hidden="true"></div><figcaption><strong>Фото объявления</strong><small>(не реальное объявление)</small></figcaption></figure>
+              </div>
+              <div class="gallery-hint"><span>← Листайте фото горизонтально →</span><nav class="dots" aria-label="Перейти к фото"><a href="#photo-1" aria-label="Фото 1"></a><a href="#photo-2" aria-label="Фото 2"></a><a href="#photo-3" aria-label="Фото 3"></a></nav></div>
+              <details class="quote">
+                <summary><strong>Описание из объявления</strong>Пример: светлая квартира для долгосрочной аренды. Здесь будет начало текста с сайта.<span class="expand"></span></summary>
+                <p>Это демонстрационное описание, а не предложение аренды. В реальном уведомлении сюда попадёт полный текст владельца или агентства: планировка, техника, мебель, условия проживания, залог и другие сведения, если они указаны на сайте.</p>
+                <p>Раскрытие позволяет прочитать текст, не переходя в браузер. Закрытая цитата занимает меньше места в чате. Длинное описание сохраняется полностью; при превышении лимитов оно продолжается в следующих сообщениях.</p>
+              </details>
+              <div class="mock-address"><span class="pin" aria-hidden="true">⌖</span><div><strong>Одесса, ул. Примерная, 12</strong><small>Вымышленный адрес. Не местоположение реального ЖК.</small></div></div>
+              <div class="listing-foot"><button class="source-button" disabled>Открыть объявление ↗</button><p class="source-caption">Ссылка в макете отключена</p></div>
+            </article>
+          </div>
+        </div>
+        <p class="caption">Здесь работают горизонтальная прокрутка фото и раскрытие цитаты. В реальном чате используются нативные rich messages Telegram.</p>
+      </section>
+    </div>
+    <footer>Для запуска нужны токен бота и chat ID получателей. Каждый получатель сначала нажимает <code>Start</code> у бота. Этот файл можно открыть без интернета.</footer>
+  </main>
+</body>
+</html>
