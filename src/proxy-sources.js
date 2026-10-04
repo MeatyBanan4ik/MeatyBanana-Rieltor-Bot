@@ -31,14 +31,23 @@ async function proxifly(fetchImpl) {
   return list.map(p => entry({ ip: p.ip, port: p.port, protocol: p.protocol, country: p.geolocation?.country, source: 'proxifly' })).filter(Boolean);
 }
 
-async function geonode(fetchImpl) {
-  const params = new URLSearchParams({ protocols: 'http,https,socks4,socks5', filterUpTime: '90', limit: '500', page: '1', sort_by: 'lastChecked', sort_type: 'desc' });
-  const json = JSON.parse(await fetchText(fetchImpl, `https://proxylist.geonode.com/api/proxy-list?${params}`));
-  return (json.data ?? []).flatMap(p => (p.protocols ?? []).map(protocol => entry({ ip: p.ip, port: p.port, protocol, country: p.country, source: 'geonode' }))).filter(Boolean);
+// Both APIs filter by country server-side; asking for just the wanted countries returns far more of them
+// than filtering the default (recent-first, capped) page afterwards.
+async function geonode(fetchImpl, { countries = [] } = {}) {
+  const base = { protocols: 'http,https,socks4,socks5', filterUpTime: '90', limit: '500', page: '1', sort_by: 'lastChecked', sort_type: 'desc' };
+  const results = await Promise.allSettled((countries.length ? countries : [null]).map(async country => {
+    const params = new URLSearchParams(country ? { ...base, country } : base);
+    const json = JSON.parse(await fetchText(fetchImpl, `https://proxylist.geonode.com/api/proxy-list?${params}`));
+    return (json.data ?? []).flatMap(p => (p.protocols ?? []).map(protocol => entry({ ip: p.ip, port: p.port, protocol, country: p.country, source: 'geonode' }))).filter(Boolean);
+  }));
+  const ok = results.filter(result => result.status === 'fulfilled');
+  if (!ok.length) throw results[0].reason;
+  return ok.flatMap(result => result.value);
 }
 
-async function proxyscrape(fetchImpl) {
-  const json = JSON.parse(await fetchText(fetchImpl, 'https://api.proxyscrape.com/v4/free-proxy-list/get?request=displayproxies&format=json&limit=1000'));
+async function proxyscrape(fetchImpl, { countries = [] } = {}) {
+  const filter = countries.length ? `&country=${countries.join(',').toLowerCase()}` : '';
+  const json = JSON.parse(await fetchText(fetchImpl, `https://api.proxyscrape.com/v4/free-proxy-list/get?request=displayproxies&format=json&limit=1000${filter}`));
   return (json.proxies ?? []).map(p => entry({ ip: p.ip, port: p.port, protocol: p.protocol, country: p.ip_data?.countryCode, source: 'proxyscrape' })).filter(Boolean);
 }
 
@@ -70,19 +79,25 @@ export const SOURCES = {
 };
 export const SOURCE_IDS = Object.keys(SOURCES);
 
-/** Download the named sources in parallel and merge them; duplicates keep the first (geo-aware) hit. */
-export async function fetchSources(ids, { fetchImpl = globalThis.fetch, log = console } = {}) {
-  const ordered = [...ids].sort((a, b) => Number(SOURCES[b].geo) - Number(SOURCES[a].geo));
-  const results = await Promise.allSettled(ordered.map(id => SOURCES[id].fetch(fetchImpl)));
+/**
+ * Download the named sources in parallel and merge them; duplicates keep the first (geo-aware) hit.
+ * With `countries` (ISO codes) only sources that report a country are used, and only matching proxies are kept.
+ */
+export async function fetchSources(ids, { fetchImpl = globalThis.fetch, log = console, countries = [] } = {}) {
+  const usable = countries.length ? ids.filter(id => SOURCES[id].geo) : ids;
+  if (!usable.length) throw new Error('No selected proxy source reports countries; use proxifly, geonode or proxyscrape');
+  const ordered = [...usable].sort((a, b) => Number(SOURCES[b].geo) - Number(SOURCES[a].geo));
+  const results = await Promise.allSettled(ordered.map(id => SOURCES[id].fetch(fetchImpl, { countries })));
   const seen = new Set();
   const merged = [];
   const counts = [];
   results.forEach((result, index) => {
     if (result.status !== 'fulfilled') { log.warn(`[proxy] source ${ordered[index]} failed: ${result.reason?.message ?? result.reason}`); return; }
-    counts.push(`${ordered[index]} ${result.value.length}`);
-    for (const item of result.value) if (!seen.has(item.key)) { seen.add(item.key); merged.push(item); }
+    const list = countries.length ? result.value.filter(item => countries.includes(item.country)) : result.value;
+    counts.push(`${ordered[index]} ${list.length}`);
+    for (const item of list) if (!seen.has(item.key)) { seen.add(item.key); merged.push(item); }
   });
   if (!merged.length && results.every(result => result.status === 'rejected')) throw new Error('All proxy sources failed');
-  log.info(`[proxy] downloaded ${merged.length} unique proxies (${counts.join(', ')})`);
+  log.info(`[proxy] downloaded ${merged.length} unique proxies (${counts.join(', ')})${countries.length ? ` in ${countries.join(', ')}` : ''}`);
   return merged;
 }

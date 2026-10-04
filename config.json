@@ -12,7 +12,7 @@
     "locationMatch": "any",
     "excludeKeywords": ["посуточно", "подобово"]
   },
-  "proxy": { "sources": "all", "rotateEvery": 20, "switchAfterErrors": 3, "refreshMinutes": 90, "screenLimit": 300, "maxListProxies": 0, "screenConcurrency": 200 },
+  "proxy": { "sources": "all", "countries": ["UA", "BG", "MD", "PL"], "rotateEvery": 20, "switchAfterErrors": 3, "refreshMinutes": 90, "screenLimit": 300, "maxListProxies": 0, "screenConcurrency": 200 },
   "sources": [
     { "id": "domria", "kind": "domria", "enabled": true, "proxy": false, "searchUrls": ["https://dom.ria.com/uk/arenda-kvartir/odessa/"], "maxPages": 3, "maxListings": 60, "requestDelayMs": 1500 },
     { "id": "lun", "kind": "lun", "enabled": true, "searchUrls": ["https://lun.ua/rent/odesa/flats?sort=insert_time"], "maxPages": 3, "maxListings": 60, "requestDelayMs": 1500 },

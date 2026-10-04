@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DIRECT, ProxyPool, createProxyPool, parseProxy, parseProxyList } from '../src/proxy.js';
+import { DIRECT, ProxyPool, countryCode, createProxyPool, parseProxy, parseProxyList } from '../src/proxy.js';
 
 const noLog = { info() {}, warn() {} };
 const proxies = (...names) => names.map(name => parseProxy(`http://${name}:8080`));
@@ -232,4 +232,21 @@ test('the first long scan publishes working proxies early; later scans swap only
   p.download = async () => candidates(60);
   await p.refresh();
   assert.ok(sizes.every(size => size === 60), 'a refresh with a verified pool keeps serving it until the swap');
+});
+
+test('country codes accept ISO codes and English names and reject unknowns', () => {
+  assert.deepEqual(['UA', 'ua', 'Ukraine', 'bulgaria', ' Moldova ', 'POLAND'].map(countryCode), ['UA', 'UA', 'UA', 'BG', 'MD', 'PL']);
+  assert.deepEqual(['ZZ', 'xx', 'bolgaria', '', 'U'].map(countryCode), [null, null, null, null, null]);
+});
+
+test('the pool asks downloads for its countries, drops uncountried list entries and leaves configured proxies alone', async () => {
+  let asked;
+  const withCountry = (host, country) => Object.freeze({ ...parseProxy(`${host}:80`), country });
+  const fetchImpl = async () => new Response('7.7.7.7:80\n');
+  const p = new ProxyPool({ entries: [parseProxy('9.9.9.9:80')], sources: ['x'], listUrls: ['https://lists.example/p.txt'], countries: ['UA', 'PL'],
+    screen: false, random: () => 0, fetchImpl, log: noLog,
+    download: async (ids, options) => { asked = options.countries; return [withCountry('1.1.1.1', 'UA'), withCountry('2.2.2.2', 'DE'), withCountry('3.3.3.3', 'PL')]; } });
+  await p.refresh();
+  assert.deepEqual(asked, ['UA', 'PL']);
+  assert.deepEqual(p.entries.map(entry => entry.host).sort(), ['1.1.1.1', '3.3.3.3', '9.9.9.9']);
 });

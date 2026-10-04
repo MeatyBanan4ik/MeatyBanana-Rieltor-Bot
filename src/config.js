@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { parseProxy } from './proxy-parse.js';
-import { SOURCE_IDS } from './proxy-sources.js';
+import { countryCode, parseProxy } from './proxy-parse.js';
+import { SOURCES, SOURCE_IDS } from './proxy-sources.js';
 
 const SOURCE_HOSTS = {
   domria: ['dom.ria.com'],
@@ -131,10 +131,18 @@ function validateProxy(raw, env) {
   const named = raw.sources === 'all' ? SOURCE_IDS : strings(raw.sources, [], 'proxy.sources');
   const unknown = named.find(id => !SOURCE_IDS.includes(id));
   if (unknown) throw new Error(`proxy.sources: unknown source "${unknown}"; use ${SOURCE_IDS.join(', ')} or "all".`);
+  const countries = [...new Set(strings(raw.countries, [], 'proxy.countries').map(value => {
+    const code = countryCode(value);
+    if (!code) throw new Error(`proxy.countries: unknown country "${value}"; use ISO codes like UA, BG, MD, PL or English names.`);
+    return code;
+  }))];
+  if (countries.length && named.length && !named.some(id => SOURCES[id].geo)) {
+    throw new Error('proxy.countries needs a source that reports countries: proxifly, geonode or proxyscrape.');
+  }
   const enabled = flag(raw.enabled, entries.length > 0 || listUrls.length > 0 || named.length > 0, 'proxy.enabled');
   if (enabled && !entries.length && !listUrls.length && !named.length) throw new Error('proxy.enabled needs proxy.urls, PROXY_URLS, proxy.sources or proxy.listUrls.');
   return {
-    enabled, entries, listUrls, sources: [...new Set(named)],
+    enabled, entries, listUrls, sources: [...new Set(named)], countries,
     rotateEvery: integer(raw.rotateEvery, 20, 0, 100000, 'proxy.rotateEvery'),
     switchAfterErrors: integer(raw.switchAfterErrors, 3, 1, 100, 'proxy.switchAfterErrors'),
     cooldownSeconds: integer(raw.cooldownSeconds, 600, 0, 86400, 'proxy.cooldownSeconds'),

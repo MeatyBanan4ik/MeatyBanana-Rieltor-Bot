@@ -53,3 +53,34 @@ test('one failing source is reported and skipped; all failing is an error', asyn
   assert.match(warnings[0], /vakhov failed/);
   await assert.rejects(fetchSources(['monosans'], { log: noLog, fetchImpl: async () => { throw new Error('offline'); } }), /All proxy sources failed/);
 });
+
+test('with countries only geo sources are fetched, the country is sent to the APIs and other countries are dropped', async () => {
+  const urls = [];
+  const fetchImpl = async url => {
+    urls.push(url);
+    if (url.includes('proxifly')) return json([
+      { ip: '1.1.1.1', port: 80, protocol: 'http', geolocation: { country: 'UA' } },
+      { ip: '2.2.2.2', port: 80, protocol: 'http', geolocation: { country: 'US' } },
+      { ip: '3.3.3.3', port: 80, protocol: 'http' },
+    ]);
+    if (url.includes('geonode')) {
+      const country = new URL(url).searchParams.get('country');
+      return json({ data: [{ ip: country === 'PL' ? '4.4.4.4' : '5.5.5.5', port: '80', protocols: ['http'], country }] });
+    }
+    return json({ proxies: [{ ip: '6.6.6.6', port: 80, protocol: 'http', ip_data: { countryCode: 'PL' } }, { ip: '7.7.7.7', port: 80, protocol: 'http', ip_data: { countryCode: 'DE' } }] });
+  };
+  const entries = await fetchSources(['monosans', 'proxifly', 'geonode', 'proxyscrape'], { fetchImpl, log: noLog, countries: ['UA', 'PL'] });
+  assert.deepEqual(keys(entries).sort(), ['http://1.1.1.1:80', 'http://4.4.4.4:80', 'http://5.5.5.5:80', 'http://6.6.6.6:80'].sort());
+  assert.ok(!urls.some(url => url.includes('monosans')), 'sources without country data are not even downloaded');
+  assert.deepEqual(urls.filter(url => url.includes('geonode')).map(url => new URL(url).searchParams.get('country')).sort(), ['PL', 'UA']);
+  assert.equal(new URL(urls.find(url => url.includes('proxyscrape'))).searchParams.get('country'), 'ua,pl');
+});
+
+test('countries need at least one source that reports them, and one failing country request is tolerated', async () => {
+  await assert.rejects(fetchSources(['monosans', 'speedx'], { fetchImpl: async () => new Response(''), log: noLog, countries: ['UA'] }), /reports countries/);
+  const fetchImpl = async url => {
+    if (new URL(url).searchParams.get('country') === 'UA') return new Response('x', { status: 500 });
+    return json({ data: [{ ip: '4.4.4.4', port: '80', protocols: ['http'], country: 'PL' }] });
+  };
+  assert.deepEqual(keys(await fetchSources(['geonode'], { fetchImpl, log: noLog, countries: ['UA', 'PL'] })), ['http://4.4.4.4:80']);
+});

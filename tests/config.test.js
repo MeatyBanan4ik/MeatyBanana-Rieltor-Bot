@@ -141,3 +141,12 @@ test('screening limits accept 0 for "everything" and refresh can be set to 90 mi
   assert.throws(() => validateConfig(config({ proxy: { sources: 'all', screenLimit: -1 } }), { env }), /proxy\.screenLimit/);
   assert.throws(() => validateConfig(config({ proxy: { sources: 'all', screenConcurrency: 201 } }), { env }), /proxy\.screenConcurrency/);
 });
+
+test('proxy countries accept codes and names, are deduplicated, and need a geo-aware source', () => {
+  const actual = validateConfig(config({ proxy: { sources: 'all', countries: ['UA', 'bulgaria', 'Moldova', 'pl', 'ua'] } }), { env }).proxy;
+  assert.deepEqual(actual.countries, ['UA', 'BG', 'MD', 'PL']);
+  assert.deepEqual(validateConfig(config({ proxy: { sources: 'all' } }), { env }).proxy.countries, []);
+  assert.throws(() => validateConfig(config({ proxy: { sources: 'all', countries: ['bolgaria'] } }), { env }), /unknown country "bolgaria"/);
+  assert.throws(() => validateConfig(config({ proxy: { sources: ['monosans', 'speedx'], countries: ['UA'] } }), { env }), /reports countries/);
+  assert.equal(validateConfig(config({ proxy: { sources: ['geonode', 'monosans'], countries: ['UA'] } }), { env }).proxy.countries[0], 'UA');
+});

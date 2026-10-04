@@ -5,7 +5,7 @@ import { DIRECT } from './proxy-parse.js';
 import { fetchSources } from './proxy-sources.js';
 import { fetchViaProxy } from './proxy-transport.js';
 
-export { DIRECT, parseProxy, parseProxyList } from './proxy-parse.js';
+export { DIRECT, countryCode, parseProxy, parseProxyList } from './proxy-parse.js';
 import { parseProxyList } from './proxy-parse.js';
 
 // Same connectivity endpoint the proxy-extension screens candidates with.
@@ -89,10 +89,10 @@ async function mapLimit(items, limit, work, stopped) {
 }
 
 export class ProxyPool {
-  constructor({ entries = [], sources = [], listUrls = [], rotateEvery = 20, switchAfterErrors = 3, cooldownMs = 600_000,
+  constructor({ entries = [], sources = [], listUrls = [], countries = [], rotateEvery = 20, switchAfterErrors = 3, cooldownMs = 600_000,
     refreshMs = 900_000, screen = true, screenLimit = 300, screenConcurrency = 40, maxListProxies = 50, connectTimeoutMs = 8000,
     now = Date.now, random = Math.random, fetchImpl = globalThis.fetch, download = fetchSources, probe, log = console } = {}) {
-    Object.assign(this, { fixed: entries, entries, sources, listUrls, rotateEvery, switchAfterErrors, cooldownMs, refreshMs,
+    Object.assign(this, { fixed: entries, entries, sources, listUrls, countries, rotateEvery, switchAfterErrors, cooldownMs, refreshMs,
       screen, screenLimit, screenConcurrency, maxListProxies, now, random, fetchImpl, download, log });
     this.probe = probe ?? (entry => probeProxy(entry, { timeoutMs: connectTimeoutMs }));
     this.routes = new Map();
@@ -128,7 +128,7 @@ export class ProxyPool {
   async collect() {
     const found = [];
     if (this.sources.length) {
-      try { found.push(...await this.download(this.sources, { fetchImpl: this.fetchImpl, log: this.log })); }
+      try { found.push(...await this.download(this.sources, { fetchImpl: this.fetchImpl, log: this.log, countries: this.countries })); }
       catch (error) { this.log.warn(`[proxy] ${error.message}`); }
     }
     const lists = await Promise.allSettled(this.listUrls.map(async url => {
@@ -140,7 +140,8 @@ export class ProxyPool {
       if (result.status === 'fulfilled') found.push(...result.value);
       else this.log.warn(`[proxy] list download failed: ${result.reason?.message ?? result.reason}`);
     }
-    return found;
+    // Plain lists carry no country, so they drop out when a country filter is set.
+    return this.countries.length ? found.filter(entry => this.countries.includes(entry.country)) : found;
   }
   async reload() {
     const downloaded = await this.collect();
@@ -181,7 +182,7 @@ export class ProxyPool {
 /** Build a pool from validated `config.proxy`, or null when proxying is off. */
 export function createProxyPool(proxy, { log, fetchImpl, download, probe } = {}) {
   if (!proxy?.enabled) return null;
-  return new ProxyPool({ entries: proxy.entries, sources: proxy.sources, listUrls: proxy.listUrls, rotateEvery: proxy.rotateEvery,
+  return new ProxyPool({ entries: proxy.entries, sources: proxy.sources, listUrls: proxy.listUrls, countries: proxy.countries, rotateEvery: proxy.rotateEvery,
     switchAfterErrors: proxy.switchAfterErrors, cooldownMs: proxy.cooldownSeconds * 1000, refreshMs: proxy.refreshMinutes * 60_000,
     screen: proxy.screen, screenLimit: proxy.screenLimit, screenConcurrency: proxy.screenConcurrency, maxListProxies: proxy.maxListProxies,
     connectTimeoutMs: proxy.connectTimeoutMs, log, fetchImpl, download, probe });

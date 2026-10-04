@@ -39,3 +39,25 @@ export function parseProxyList(text, protocol = 'http') {
   }
   return entries;
 }
+
+let regions;
+function loadRegions() {
+  if (regions) return regions;
+  regions = { codes: new Set(), names: new Map() };
+  try {
+    const display = new Intl.DisplayNames(['en'], { type: 'region' });
+    for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+      const name = display.of(a + b);
+      if (name && name !== a + b && name !== 'Unknown Region') { regions.codes.add(a + b); regions.names.set(name.toLowerCase(), a + b); }
+    }
+  } catch { /* no ICU region data: fall back to accepting any two-letter code */ }
+  return regions;
+}
+
+/** ISO 3166-1 alpha-2 code from `UA`, `ua` or an English name such as `Ukraine`; null when unknown. */
+export function countryCode(value) {
+  const text = String(value).trim();
+  const { codes, names } = loadRegions();
+  if (/^[a-z]{2}$/i.test(text)) return !codes.size || codes.has(text.toUpperCase()) ? text.toUpperCase() : null;
+  return names.get(text.toLowerCase()) ?? null;
+}
