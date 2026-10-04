@@ -8,8 +8,8 @@ export function sourceScope(source) {
 }
 
 export class Monitor {
-  constructor({config,store,telegram,log=console,providerFactory=createProvider,fetcherFactory=makeFetcher}) {
-    Object.assign(this,{config,store,telegram,log,providerFactory,fetcherFactory});
+  constructor({config,store,telegram,log=console,providerFactory=createProvider,fetcherFactory=makeFetcher,proxyPool=null}) {
+    Object.assign(this,{config,store,telegram,log,providerFactory,fetcherFactory,proxyPool});
     this.health = new Map();
     this.busy = false;
   }
@@ -20,7 +20,7 @@ export class Monitor {
   async scanSource(source, settings) {
     const health = this.health.get(source.id) ?? {};
     if (health.nextAttempt > Date.now()) return;
-    const provider = this.providerFactory(source,{fetchPage:this.fetcherFactory({timeoutMs:settings.requestTimeoutMs,delayMs:source.requestDelayMs}),log:this.log});
+    const provider = this.providerFactory(source,{fetchPage:this.fetcherFactory({timeoutMs:settings.requestTimeoutMs,delayMs:source.requestDelayMs,connectTimeoutMs:this.config.proxy?.connectTimeoutMs,proxy:source.proxy===false?null:this.proxyPool?.route(source.id)}),log:this.log});
     try {
       const refs = await provider.discover();
       const candidates = this.store.register(sourceScope(source),source.id,refs,settings.firstRun);

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { parseProxy } from './proxy-parse.js';
+import { SOURCE_IDS } from './proxy-sources.js';
 
 const SOURCE_HOSTS = {
   domria: ['dom.ria.com'],
@@ -110,6 +112,41 @@ export function validateFilters(raw = {}, { defaults = false } = {}) {
   return filters;
 }
 
+function validateProxy(raw, env) {
+  object(raw ?? {}, 'proxy');
+  raw ??= {};
+  const fromEnv = typeof env.PROXY_URLS === 'string' && env.PROXY_URLS.trim();
+  const sources = fromEnv ? env.PROXY_URLS.split(/[\s,]+/).filter(Boolean) : strings(raw.urls, [], 'proxy.urls');
+  const entries = [];
+  sources.forEach((value, index) => {
+    try { entries.push(parseProxy(value, { credentials: Boolean(fromEnv) })); }
+    catch (error) { throw new Error(`${fromEnv ? 'PROXY_URLS' : 'proxy.urls'} entry ${index + 1}: ${error.message}`); }
+  });
+  const listUrls = strings(raw.listUrls, [], 'proxy.listUrls').map(value => {
+    let url;
+    try { url = new URL(value); } catch { throw new Error('proxy.listUrls contains an invalid URL.'); }
+    if (url.protocol !== 'https:' || url.username || url.password) throw new Error('proxy.listUrls must be HTTPS URLs without credentials.');
+    return url.href;
+  });
+  const named = raw.sources === 'all' ? SOURCE_IDS : strings(raw.sources, [], 'proxy.sources');
+  const unknown = named.find(id => !SOURCE_IDS.includes(id));
+  if (unknown) throw new Error(`proxy.sources: unknown source "${unknown}"; use ${SOURCE_IDS.join(', ')} or "all".`);
+  const enabled = flag(raw.enabled, entries.length > 0 || listUrls.length > 0 || named.length > 0, 'proxy.enabled');
+  if (enabled && !entries.length && !listUrls.length && !named.length) throw new Error('proxy.enabled needs proxy.urls, PROXY_URLS, proxy.sources or proxy.listUrls.');
+  return {
+    enabled, entries, listUrls, sources: [...new Set(named)],
+    rotateEvery: integer(raw.rotateEvery, 20, 0, 100000, 'proxy.rotateEvery'),
+    switchAfterErrors: integer(raw.switchAfterErrors, 3, 1, 100, 'proxy.switchAfterErrors'),
+    cooldownSeconds: integer(raw.cooldownSeconds, 600, 0, 86400, 'proxy.cooldownSeconds'),
+    connectTimeoutMs: integer(raw.connectTimeoutMs, 8000, 1000, 60000, 'proxy.connectTimeoutMs'),
+    refreshMinutes: integer(raw.refreshMinutes, 15, 5, 1440, 'proxy.refreshMinutes'),
+    screen: flag(raw.screen, true, 'proxy.screen'),
+    screenLimit: integer(raw.screenLimit, 300, 1, 5000, 'proxy.screenLimit'),
+    screenConcurrency: integer(raw.screenConcurrency, 40, 1, 200, 'proxy.screenConcurrency'),
+    maxListProxies: integer(raw.maxListProxies, 50, 1, 5000, 'proxy.maxListProxies'),
+  };
+}
+
 function validateSource(raw, index) {
   const name = `sources[${index}]`;
   object(raw, name);
@@ -134,6 +171,7 @@ function validateSource(raw, index) {
   if (enabled && !searchUrls.length) throw new Error(`${name}.searchUrls needs at least one saved rental-search URL.`);
   return {
     id, kind, enabled, searchUrls,
+    proxy: flag(raw.proxy, true, `${name}.proxy`),
     maxPages: integer(raw.maxPages, 3, 1, 10, `${name}.maxPages`),
     maxListings: integer(raw.maxListings, 60, 1, 200, `${name}.maxListings`),
     requestDelayMs: integer(raw.requestDelayMs, 1500, 500, 300000, `${name}.requestDelayMs`),
@@ -166,6 +204,7 @@ export function validateConfig(raw, { configPath = 'config.json', env = process.
     telegram: { token, chatIds, adminChatIds, mode: choice(telegramRaw.mode, 'auto', ['auto', 'rich', 'classic'], 'telegram.mode'),
       healthAlerts: flag(env.TELEGRAM_HEALTH_ALERTS, flag(telegramRaw.healthAlerts, true, 'telegram.healthAlerts'), 'TELEGRAM_HEALTH_ALERTS') },
     filters: validateFilters(raw.filters ?? {}, { defaults: true }),
+    proxy: validateProxy(raw.proxy, env),
     sources,
   };
 }

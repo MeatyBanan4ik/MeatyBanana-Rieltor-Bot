@@ -1,9 +1,9 @@
 import { connect } from 'node:http2';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 
-const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
+export const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 
-function decodeBody(body, encoding) {
+export function decodeBody(body, encoding) {
   for (const type of String(encoding || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean).reverse()) {
     const options = { maxOutputLength: MAX_RESPONSE_BYTES };
     if (type === 'gzip') body = gunzipSync(body, options);

@@ -12,9 +12,10 @@
     "locationMatch": "any",
     "excludeKeywords": ["посуточно", "подобово"]
   },
+  "proxy": { "sources": "all", "rotateEvery": 20, "switchAfterErrors": 3, "refreshMinutes": 30 },
   "sources": [
-    { "id": "domria", "kind": "domria", "enabled": true, "searchUrls": ["https://dom.ria.com/uk/arenda-kvartir/odessa/"], "maxPages": 3, "maxListings": 60, "requestDelayMs": 1500 },
+    { "id": "domria", "kind": "domria", "enabled": true, "proxy": false, "searchUrls": ["https://dom.ria.com/uk/arenda-kvartir/odessa/"], "maxPages": 3, "maxListings": 60, "requestDelayMs": 1500 },
     { "id": "lun", "kind": "lun", "enabled": true, "searchUrls": ["https://lun.ua/rent/odesa/flats?sort=insert_time"], "maxPages": 3, "maxListings": 60, "requestDelayMs": 1500 },
-    { "id": "olx", "kind": "olx", "enabled": true, "searchUrls": ["https://www.olx.ua/uk/nedvizhimost/kvartiry/dolgosrochnaya-arenda-kvartir/odessa/?search%5Border%5D=created_at%3Adesc"], "maxPages": 3, "maxListings": 60, "requestDelayMs": 1500 }
+    { "id": "olx", "kind": "olx", "enabled": true, "proxy": false, "searchUrls": ["https://www.olx.ua/uk/nedvizhimost/kvartiry/dolgosrochnaya-arenda-kvartir/odessa/?search%5Border%5D=created_at%3Adesc"], "maxPages": 3, "maxListings": 60, "requestDelayMs": 1500 }
   ]
 }

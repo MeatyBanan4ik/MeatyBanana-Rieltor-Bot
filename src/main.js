@@ -8,6 +8,7 @@ import { acquireLock } from './lock.js';
 import { createProvider } from './providers/index.js';
 import { makeFetcher } from './http.js';
 import { matchesFilters } from './filters.js';
+import { createProxyPool } from './proxy.js';
 
 const args=process.argv.slice(2);
 const configIndex=args.indexOf('--config');
@@ -22,10 +23,12 @@ async function main() {
     return;
   }
   const config=loadConfig(configPath,process.env,{requireTelegram:!['--check','--dry-run','--chat-ids'].includes(mode)});
-  if(mode==='--check') { log.info(`Configuration OK. Sources: ${config.sources.filter(s=>s.enabled).map(s=>s.id).join(', ')}; interval ${config.pollIntervalSeconds}s.`); return; }
+  if(mode==='--check') { log.info(`Configuration OK. Sources: ${config.sources.filter(s=>s.enabled).map(s=>s.id).join(', ')}; interval ${config.pollIntervalSeconds}s.${config.proxy.enabled?` Proxies: ${config.proxy.entries.length} configured, ${config.proxy.sources.length} sources, ${config.proxy.listUrls.length} lists.`:''}`); return; }
+  const proxyPool=createProxyPool(config.proxy,{log});
   if(mode==='--dry-run') {
+    await proxyPool?.refresh();
     const outcomes=await Promise.all(config.sources.filter(s=>s.enabled).map(async source=> {
-      const provider=createProvider({...source,maxPages:1,maxListings:3},{fetchPage:makeFetcher({timeoutMs:config.requestTimeoutMs,delayMs:source.requestDelayMs}),log});
+      const provider=createProvider({...source,maxPages:1,maxListings:3},{fetchPage:makeFetcher({timeoutMs:config.requestTimeoutMs,delayMs:source.requestDelayMs,connectTimeoutMs:config.proxy.connectTimeoutMs,proxy:source.proxy===false?null:proxyPool?.route(source.id)}),log});
       try {
         const refs=await provider.discover();
         log.info(`[${source.id}] ${refs.length} sample listings`);
@@ -62,11 +65,11 @@ async function main() {
     ]});
     store=new Store(config.databasePath);
     store.recoverInterrupted();
-    const monitor=new Monitor({config,store,telegram,log});
+    const monitor=new Monitor({config,store,telegram,log,proxyPool});
     const control=new Control({config,store,telegram,monitor});
     if(mode==='--once') { await monitor.tick(); return; }
     let stopped=false;
-    const stop=()=>{stopped=true;log.info('Stopping after current requests finish…');};
+    const stop=()=>{stopped=true;proxyPool?.close();log.info('Stopping after current requests finish…');};
     process.once('SIGINT',stop); process.once('SIGTERM',stop);
     const polling=async()=>{
       let offset=store.get('telegramOffset',0);
@@ -90,6 +93,7 @@ async function main() {
       while(!stopped) {
         if(Date.now()-lastStarted>=monitor.settings().pollIntervalSeconds*1000) {
           lastStarted=Date.now();
+          if(proxyPool?.refreshDue()) proxyPool.refresh();
           await monitor.tick();
           for(const [id,health] of monitor.health) {
             const error=health.error??null;

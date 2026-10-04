@@ -89,3 +89,48 @@ test('health alerts default on, can be disabled in config or env, and reject jun
   assert.equal(validateConfig(config({ telegram: { healthAlerts: false } }), { env: { ...env, TELEGRAM_HEALTH_ALERTS: 'true' } }).telegram.healthAlerts, true);
   assert.throws(() => validateConfig(config(), { env: { ...env, TELEGRAM_HEALTH_ALERTS: 'maybe' } }), /TELEGRAM_HEALTH_ALERTS must be true or false/);
 });
+
+test('proxy is off by default and every source may use it', () => {
+  const actual = validateConfig(config(), { env });
+  assert.equal(actual.proxy.enabled, false);
+  assert.deepEqual(actual.proxy.entries, []);
+  assert.equal(actual.proxy.rotateEvery, 20);
+  assert.equal(actual.proxy.switchAfterErrors, 3);
+  assert.equal(actual.proxy.cooldownSeconds, 600);
+  assert.equal(actual.sources[0].proxy, true);
+});
+
+test('proxy pool is configured from config.json, with credentials only allowed from PROXY_URLS', () => {
+  const fromFile = validateConfig(config({ proxy: { urls: ['direct', 'socks5://1.2.3.4:1080'], rotateEvery: 5, switchAfterErrors: 2, listUrls: ['https://lists.example/p.txt'] } }), { env });
+  assert.equal(fromFile.proxy.enabled, true);
+  assert.deepEqual(fromFile.proxy.entries.map(entry => entry.key), ['direct', 'socks5://1.2.3.4:1080']);
+  assert.deepEqual([fromFile.proxy.rotateEvery, fromFile.proxy.switchAfterErrors], [5, 2]);
+  assert.throws(() => validateConfig(config({ proxy: { urls: ['http://user:secret@1.2.3.4:80'] } }), { env }), error => /PROXY_URLS/.test(error.message) && !/secret/.test(error.message));
+  const fromEnv = validateConfig(config({ proxy: { urls: ['9.9.9.9:80'] } }), { env: { ...env, PROXY_URLS: 'http://u:p@1.1.1.1:80, socks5://2.2.2.2:1080\nhttp://3.3.3.3:81' } });
+  assert.deepEqual(fromEnv.proxy.entries.map(entry => entry.label), ['1.1.1.1:80', '2.2.2.2:1080', '3.3.3.3:81']);
+  assert.equal(fromEnv.proxy.entries[0].username, 'u');
+});
+
+test('proxy settings are validated and a source can opt out', () => {
+  assert.throws(() => validateConfig(config({ proxy: { enabled: true } }), { env }), /proxy\.enabled needs/);
+  assert.throws(() => validateConfig(config({ proxy: { urls: ['nonsense'] } }), { env }), /proxy\.urls entry 1: Invalid proxy/);
+  assert.throws(() => validateConfig(config(), { env: { ...env, PROXY_URLS: '1.1.1.1:80,bogus' } }), /PROXY_URLS entry 2/);
+  assert.throws(() => validateConfig(config({ proxy: { urls: ['direct'], switchAfterErrors: 0 } }), { env }), /proxy\.switchAfterErrors/);
+  assert.throws(() => validateConfig(config({ proxy: { urls: ['direct'], rotateEvery: -1 } }), { env }), /proxy\.rotateEvery/);
+  assert.throws(() => validateConfig(config({ proxy: { listUrls: ['http://lists.example/p.txt'] } }), { env }), /HTTPS/);
+  assert.equal(validateConfig(config({ proxy: { urls: ['direct'], enabled: false } }), { env }).proxy.enabled, false);
+  assert.equal(validateConfig(config({ sources: [{ ...source, proxy: false }] }), { env }).sources[0].proxy, false);
+  assert.throws(() => validateConfig(config({ sources: [{ ...source, proxy: 'maybe' }] }), { env }), /sources\[0\]\.proxy/);
+});
+
+test('proxy sources: all or by name, with screening defaults modelled on the proxy-extension', () => {
+  const all = validateConfig(config({ proxy: { sources: 'all' } }), { env });
+  assert.equal(all.proxy.enabled, true);
+  assert.equal(all.proxy.sources.length, 7);
+  assert.deepEqual([all.proxy.screen, all.proxy.screenLimit, all.proxy.screenConcurrency, all.proxy.maxListProxies, all.proxy.refreshMinutes, all.proxy.connectTimeoutMs], [true, 300, 40, 50, 15, 8000]);
+  assert.deepEqual(validateConfig(config({ proxy: { sources: ['monosans', 'monosans', 'speedx'] } }), { env }).proxy.sources, ['monosans', 'speedx']);
+  assert.throws(() => validateConfig(config({ proxy: { sources: ['nope'] } }), { env }), /unknown source "nope"/);
+  assert.throws(() => validateConfig(config({ proxy: { sources: ['monosans'], screenLimit: 0 } }), { env }), /proxy\.screenLimit/);
+  assert.equal(validateConfig(config({ proxy: { sources: 'all', screen: false } }), { env }).proxy.screen, false);
+  assert.equal(validateConfig(config({ proxy: { sources: 'all', enabled: false } }), { env }).proxy.enabled, false);
+});

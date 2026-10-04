@@ -13,3 +13,5 @@ Verified on 2026-09-30 with ordinary Node.js `fetch` and native HTTP/2 for OLX (
 End-to-end read-only checks: DOM.RIA and LUN each returned 30 Odessa references across two pages; DOM details and LUN cards contained titles, prices, city, descriptions and galleries. For the precise Одеські традиції search, the first three rentals on each source matched the default city/complex filter and had multiple photos. No Telegram messages were sent during these checks.
 
 Presets for Odessa, Kyiv, Lviv, Dnipro and Kharkiv have verified DOM.RIA and LUN HTTP 200 search URLs. OLX preset paths use the public long-term rental URL convention; Odessa search and details have been verified live over HTTP/2.
+
+* `proxy-test-cert.pem` / `proxy-test-key.pem`: throwaway self-signed pair (CN/SAN `dom.ria.com`, `www.olx.ua`) used only by `tests/proxy-transport.test.js` for a local TLS server behind a local test proxy. Not a secret; never used outside tests.

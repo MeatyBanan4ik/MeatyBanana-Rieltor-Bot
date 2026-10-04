@@ -190,3 +190,14 @@ test('ambiguous Telegram results are held for manual retry while permanent denia
   await f.monitor.deliver();
   assert.deepEqual(f.store.counts().map(row => [row.status, row.count]).sort(), [['failed', 1], ['unknown', 1]]);
 });
+
+test('each source scans through its own proxy route and sources can opt out', async t => {
+  const calls = [];
+  const proxyPool = { route: id => ({ id }) };
+  const f = fixture(t, { proxyPool, fetcherFactory: options => { calls.push(options); return () => {}; } });
+  f.config.proxy = { connectTimeoutMs: 4321 };
+  f.config.sources.push({ id: 'lun', kind: 'lun', enabled: true, proxy: false, searchUrls: ['https://lun.ua/rent'], maxListings: 60, requestDelayMs: 500 });
+  await f.monitor.tick();
+  assert.deepEqual(calls.map(call => call.proxy), [{ id: 'olx' }, null]);
+  assert.ok(calls.every(call => call.connectTimeoutMs === 4321));
+});
