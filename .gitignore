@@ -14,3 +14,4 @@ coverage/
 Thumbs.db
 *.sqlite
 *.sqlite-*
+.idea
