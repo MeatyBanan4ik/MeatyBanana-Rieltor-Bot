@@ -141,9 +141,9 @@ function validateProxy(raw, env) {
     connectTimeoutMs: integer(raw.connectTimeoutMs, 8000, 1000, 60000, 'proxy.connectTimeoutMs'),
     refreshMinutes: integer(raw.refreshMinutes, 15, 5, 1440, 'proxy.refreshMinutes'),
     screen: flag(raw.screen, true, 'proxy.screen'),
-    screenLimit: integer(raw.screenLimit, 300, 1, 5000, 'proxy.screenLimit'),
+    screenLimit: integer(raw.screenLimit, 300, 0, 1000000, 'proxy.screenLimit'),
     screenConcurrency: integer(raw.screenConcurrency, 40, 1, 200, 'proxy.screenConcurrency'),
-    maxListProxies: integer(raw.maxListProxies, 50, 1, 5000, 'proxy.maxListProxies'),
+    maxListProxies: integer(raw.maxListProxies, 50, 0, 1000000, 'proxy.maxListProxies'),
   };
 }
 

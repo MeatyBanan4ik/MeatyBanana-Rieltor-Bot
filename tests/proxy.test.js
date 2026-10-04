@@ -209,3 +209,27 @@ test('an empty pool means a single direct attempt, and close() stops screening a
   assert.equal(probed.length, 2);
   assert.equal(p.refreshDue(), false);
 });
+
+test('limits of 0 screen every downloaded proxy and keep every working one', async () => {
+  const probed = [];
+  const p = new ProxyPool({ sources: ['x'], download: async () => candidates(40), screenLimit: 0, maxListProxies: 0, screenConcurrency: 8, random: () => 0, log: noLog,
+    probe: async entry => { probed.push(entry.key); return Number(entry.host.split('.')[3]) % 4 === 0 ? null : 5 + Number(entry.host.split('.')[3]); } });
+  await p.refresh();
+  assert.equal(probed.length, 40);
+  assert.equal(p.entries.length, 30);
+  const latencies = p.entries.map(entry => Number(entry.host.split('.')[3]));
+  assert.deepEqual(latencies, [...latencies].sort((a, b) => a - b), 'fastest first');
+});
+
+test('the first long scan publishes working proxies early; later scans swap only when finished', async () => {
+  const sizes = [];
+  const p = new ProxyPool({ sources: ['x'], download: async () => candidates(60), screenLimit: 0, maxListProxies: 0, screenConcurrency: 1, random: () => 0, log: noLog,
+    probe: async () => { sizes.push(p.entries.length); return 5; } });
+  await p.refresh();
+  assert.ok(sizes[1] >= 1 && sizes.some(size => size >= 25), `pool grew during the scan: ${sizes.slice(0, 30)}`);
+  assert.equal(p.entries.length, 60);
+  sizes.length = 0;
+  p.download = async () => candidates(60);
+  await p.refresh();
+  assert.ok(sizes.every(size => size === 60), 'a refresh with a verified pool keeps serving it until the swap');
+});

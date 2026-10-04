@@ -147,22 +147,31 @@ export class ProxyPool {
     if (!downloaded.length) { this.log.warn('[proxy] no proxies downloaded; keeping the current pool'); return; }
     const taken = new Set(this.fixed.map(entry => entry.key));
     const fresh = downloaded.filter(entry => !taken.has(entry.key) && taken.add(entry.key));
-    // Proxies that passed last time are re-checked first; the rest of the budget goes to random newcomers.
+    // Proxies that passed last time are re-checked first; a limit of 0 means every downloaded proxy.
     const known = new Set(this.verified.map(entry => entry.key));
-    const candidates = [...this.verified, ...shuffle(fresh.filter(entry => !known.has(entry.key)), this.random)].slice(0, this.screenLimit);
+    const ordered = [...this.verified, ...shuffle(fresh.filter(entry => !known.has(entry.key)), this.random)];
+    const candidates = this.screenLimit > 0 ? ordered.slice(0, this.screenLimit) : ordered;
+    const keep = list => (this.maxListProxies > 0 ? list.slice(0, this.maxListProxies) : list);
     let kept;
     if (this.screen) {
       this.log.info(`[proxy] screening ${candidates.length} candidates`);
       const alive = [];
+      const byLatency = () => alive.slice().sort((a, b) => a.latency - b.latency);
+      // With no verified pool yet, hand out proxies while the (long) first scan is still running.
+      const early = this.verified.length === 0;
+      let done = 0;
       await mapLimit(candidates, this.screenConcurrency, async entry => {
         const latency = await this.probe(entry);
-        if (latency !== null && latency !== undefined) alive.push({ entry, latency });
+        if (latency !== null && latency !== undefined) {
+          alive.push({ entry, latency });
+          if (early && (alive.length === 1 || alive.length % 25 === 0)) this.setEntries([...this.fixed, ...keep(byLatency()).map(item => item.entry)]);
+        }
+        if (++done % 10_000 === 0) this.log.info(`[proxy] screened ${done}/${candidates.length}, ${alive.length} work`);
       }, () => this.closed);
-      alive.sort((a, b) => a.latency - b.latency);
-      kept = alive.slice(0, this.maxListProxies).map(item => item.entry);
+      kept = keep(byLatency()).map(item => item.entry);
       if (!kept.length) { this.log.warn(`[proxy] none of ${candidates.length} candidates work; keeping the current pool`); return; }
-      this.log.info(`[proxy] ${alive.length}/${candidates.length} work; fastest ${alive[0].latency} ms`);
-    } else kept = candidates.slice(0, this.maxListProxies);
+      this.log.info(`[proxy] ${alive.length}/${candidates.length} work; fastest ${byLatency()[0].latency} ms`);
+    } else kept = keep(candidates);
     this.verified = kept;
     this.setEntries([...this.fixed, ...kept]);
     this.log.info(`[proxy] pool: ${this.fixed.length} configured + ${kept.length} downloaded`);

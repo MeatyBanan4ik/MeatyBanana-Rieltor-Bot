@@ -130,7 +130,14 @@ test('proxy sources: all or by name, with screening defaults modelled on the pro
   assert.deepEqual([all.proxy.screen, all.proxy.screenLimit, all.proxy.screenConcurrency, all.proxy.maxListProxies, all.proxy.refreshMinutes, all.proxy.connectTimeoutMs], [true, 300, 40, 50, 15, 8000]);
   assert.deepEqual(validateConfig(config({ proxy: { sources: ['monosans', 'monosans', 'speedx'] } }), { env }).proxy.sources, ['monosans', 'speedx']);
   assert.throws(() => validateConfig(config({ proxy: { sources: ['nope'] } }), { env }), /unknown source "nope"/);
-  assert.throws(() => validateConfig(config({ proxy: { sources: ['monosans'], screenLimit: 0 } }), { env }), /proxy\.screenLimit/);
+  assert.throws(() => validateConfig(config({ proxy: { sources: ['monosans'], screenLimit: -1 } }), { env }), /proxy\.screenLimit/);
   assert.equal(validateConfig(config({ proxy: { sources: 'all', screen: false } }), { env }).proxy.screen, false);
   assert.equal(validateConfig(config({ proxy: { sources: 'all', enabled: false } }), { env }).proxy.enabled, false);
+});
+
+test('screening limits accept 0 for "everything" and refresh can be set to 90 minutes', () => {
+  const actual = validateConfig(config({ proxy: { sources: 'all', screenLimit: 0, maxListProxies: 0, screenConcurrency: 200, refreshMinutes: 90 } }), { env }).proxy;
+  assert.deepEqual([actual.screenLimit, actual.maxListProxies, actual.screenConcurrency, actual.refreshMinutes], [0, 0, 200, 90]);
+  assert.throws(() => validateConfig(config({ proxy: { sources: 'all', screenLimit: -1 } }), { env }), /proxy\.screenLimit/);
+  assert.throws(() => validateConfig(config({ proxy: { sources: 'all', screenConcurrency: 201 } }), { env }), /proxy\.screenConcurrency/);
 });
