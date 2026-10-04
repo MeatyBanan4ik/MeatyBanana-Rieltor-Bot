@@ -64,6 +64,15 @@ function envIds(value, fallback, name) {
   return ids(typeof value === 'string' && value.trim() ? value.split(',').map(item => item.trim()) : fallback, name);
 }
 
+function flag(value, fallback, name) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'boolean') return value;
+  const text = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(text)) return true;
+  if (['false', '0', 'no', 'off'].includes(text)) return false;
+  throw new Error(`${name} must be true or false.`);
+}
+
 export function normalizeCurrency(value) {
   if (typeof value !== 'string') return undefined;
   const currency = value.trim().toUpperCase().replaceAll('.', '');
@@ -154,7 +163,8 @@ export function validateConfig(raw, { configPath = 'config.json', env = process.
     firstRun: choice(raw.firstRun, 'baseline', ['baseline', 'notify'], 'firstRun'),
     requestTimeoutMs: integer(raw.requestTimeoutMs, 20000, 1000, 120000, 'requestTimeoutMs'),
     maxDeliveriesPerCycle: integer(raw.maxDeliveriesPerCycle, 30, 1, 1000, 'maxDeliveriesPerCycle'),
-    telegram: { token, chatIds, adminChatIds, mode: choice(telegramRaw.mode, 'auto', ['auto', 'rich', 'classic'], 'telegram.mode') },
+    telegram: { token, chatIds, adminChatIds, mode: choice(telegramRaw.mode, 'auto', ['auto', 'rich', 'classic'], 'telegram.mode'),
+      healthAlerts: flag(env.TELEGRAM_HEALTH_ALERTS, flag(telegramRaw.healthAlerts, true, 'telegram.healthAlerts'), 'TELEGRAM_HEALTH_ALERTS') },
     filters: validateFilters(raw.filters ?? {}, { defaults: true }),
     sources,
   };

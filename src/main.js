@@ -93,7 +93,7 @@ async function main() {
           await monitor.tick();
           for(const [id,health] of monitor.health) {
             const error=health.error??null;
-            if(alerted.get(id)!==error&&(error||alerted.has(id))) {
+            if(config.telegram.healthAlerts&&alerted.get(id)!==error&&(error||alerted.has(id))) {
               for(const chat of config.telegram.adminChatIds) {
                 try { await control.reply(chat,`${id}: ${error?'ошибка источника. Проверь /status.':'источник снова доступен.'}`); }
                 catch(e) { log.warn(`[health] ${e.message}`); }

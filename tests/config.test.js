@@ -81,3 +81,11 @@ test('JSON loader handles BOM, missing files, and parse errors without exposing 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('health alerts default on, can be disabled in config or env, and reject junk', () => {
+  assert.equal(validateConfig(config(), { env }).telegram.healthAlerts, true);
+  assert.equal(validateConfig(config({ telegram: { healthAlerts: false } }), { env }).telegram.healthAlerts, false);
+  assert.equal(validateConfig(config(), { env: { ...env, TELEGRAM_HEALTH_ALERTS: 'false' } }).telegram.healthAlerts, false);
+  assert.equal(validateConfig(config({ telegram: { healthAlerts: false } }), { env: { ...env, TELEGRAM_HEALTH_ALERTS: 'true' } }).telegram.healthAlerts, true);
+  assert.throws(() => validateConfig(config(), { env: { ...env, TELEGRAM_HEALTH_ALERTS: 'maybe' } }), /TELEGRAM_HEALTH_ALERTS must be true or false/);
+});
